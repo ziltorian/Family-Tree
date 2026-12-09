@@ -1,0 +1,24 @@
+[project]
+name = "familytree"
+version = "0.1.0a1"
+license = "AGPL-3.0-only"
+authors = [{name = "Aleksandr Ziltorian"}]
+requires-python = ">=3.12"
+dependencies = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "pydantic>=2.9,<3", "platformdirs>=4,<5", "pillow>=11,<13"]
+
+[dependency-groups]
+mcp = ["mcp>=1.12,<2"]
+detection = ["opencv-python-headless>=4.12,<5"]
+packaging = ["pyinstaller>=6,<7"]
+dev = ["pytest>=8,<10", "pytest-cov>=6,<8", "httpx>=0.27,<1", "ruff>=0.9,<1"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/familytree"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

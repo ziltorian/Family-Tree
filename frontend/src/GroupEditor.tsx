@@ -1,0 +1,21 @@
+import {HelpTip} from './HelpTip'
+import {FamilyGroupSuggestions} from './FamilyGroupSuggestions'
+import {useEffect,useState} from 'react'
+import type {Graph,Mutation,SavedGroupInput} from './types'
+import type {KnowledgeIndex} from './knowledge'
+import {groupColors} from './groups'
+import type {Group} from './groups'
+export function GroupEditor({graph,index,groups,visible,collapsed,onToggle,busy,mutate,onDraft}:{onDraft:(v:boolean)=>void;graph:Graph;index:KnowledgeIndex;groups:Group[];visible:string[];collapsed:Set<string>;onToggle:(id:string)=>void;busy:boolean;mutate:(m:Mutation)=>Promise<boolean>}){
+ const [edit,setEdit]=useState<{id:string;value:SavedGroupInput;existing:boolean}|null>(null)
+ const [query,setQuery]=useState('')
+ useEffect(()=>{onDraft(!!edit)},[!!edit,onDraft])
+ useEffect(()=>()=>onDraft(false),[onDraft])
+ const choices=[...index.nodes.values()].filter(n=>n.search.includes(query.toLocaleLowerCase().replace(/ё/g,'е'))).slice(0,100)
+ const start=()=>{setEdit({id:crypto.randomUUID(),existing:false,value:{kind:'group',name:'',color:'green',members:[]}});setQuery('')}
+ const patch=(v:Partial<SavedGroupInput>)=>setEdit(e=>e?{...e,value:{...e.value,...v}}:null)
+ return <details><summary>Тематические группы ({groups.length})</summary><HelpTip label="Тематические группы" text="Объединяют карточки по смыслу или происхождению, не меняя родство. Группу можно свернуть; удаление группы не удаляет карточки."/><p className="muted">Группы не меняют родство или карточки. При сворачивании центр остаётся видимым. Если объект входит в несколько свёрнутых групп, используется первая.</p>
+ {groups.map(g=><div className="actions" key={g.id}><span style={{color:groupColors[g.color]}}>●</span><strong>{g.name}</strong><small>{g.members.filter(id=>visible.includes(id)).length}/{g.members.length} в сети</small><button onClick={()=>onToggle(g.id)}>{collapsed.has(g.id)?'Развернуть':'Свернуть'}</button><button disabled={busy||!!edit} onClick={()=>{const {id,...value}=g;setEdit({id,value,existing:true});setQuery('')}}>Изменить</button><button disabled={busy||!!edit} onClick={()=>{if(confirm('Удалить только группу? Карточки сохранятся.'))void mutate({op:'delete_view',id:g.id})}}>Удалить</button></div>)}
+ <button disabled={busy||!!edit} onClick={start}>+ Тематическая группа</button><FamilyGroupSuggestions graph={graph} busy={busy||!!edit} mutate={mutate}/>
+ {edit&&<div className="group-editor"><label>Название группы<input disabled={busy} maxLength={80} value={edit.value.name} onChange={e=>patch({name:e.target.value})}/></label><label>Цвет<select disabled={busy} value={edit.value.color} onChange={e=>patch({color:e.target.value as SavedGroupInput['color']})}>{Object.keys(groupColors).map(k=><option key={k} value={k}>{({green:'Зелёный',blue:'Синий',purple:'Фиолетовый',orange:'Оранжевый',gray:'Серый'})[k as keyof typeof groupColors]}</option>)}</select></label><label>Поиск участников<input disabled={busy} value={query} onChange={e=>setQuery(e.target.value)}/></label><button disabled={busy} onClick={()=>patch({members:[...new Set([...edit.value.members,...visible])].slice(0,500)})}>Добавить текущую окрестность</button><small>Выбрано: {edit.value.members.length} / 500</small><div className="group-members">{choices.map(n=><label className="inline-check" key={n.id}><input type="checkbox" checked={edit.value.members.includes(n.id)} disabled={busy||(!edit.value.members.includes(n.id)&&edit.value.members.length>=500)} onChange={e=>patch({members:e.target.checked?[...edit.value.members,n.id]:edit.value.members.filter(id=>id!==n.id)})}/>{n.title} · {n.label}</label>)}</div><details><summary>Все выбранные</summary>{edit.value.members.map(id=><div className="actions" key={id}>{index.nodes.get(id)?.title||'Скрытая карточка'}<button disabled={busy} onClick={()=>patch({members:edit.value.members.filter(x=>x!==id)})}>Убрать</button></div>)}</details><div className="actions"><button disabled={busy||!edit.value.name.trim()||!edit.value.members.length} onClick={async()=>{if(await mutate({op:edit.existing?'update_view':'add_view',id:edit.id,view:{...edit.value,name:edit.value.name.trim()}}))setEdit(null)}}>Сохранить группу</button><button disabled={busy} onClick={()=>setEdit(null)}>Отмена</button></div></div>}
+ </details>
+}

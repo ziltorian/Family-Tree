@@ -1,0 +1,32 @@
+import {expect,test} from '@playwright/test'
+import {showNavigation,showTools} from './workspace'
+test('settings and contextual help preserve archive and support hover click and keyboard',async({page})=>{
+ await page.goto('/')
+ const token=(await (await page.request.get('/api/v1/session')).json()).token
+ const r=await page.request.post('/api/v1/projects',{headers:{'x-familytree-session':token},data:{name:'Settings '+crypto.randomUUID()}})
+ expect(r.status()).toBe(201)
+ const p=await r.json(),url='/api/v1/projects/'+p.id+'/graph'
+ await page.reload()
+ await page.getByLabel('Открыть архив').selectOption(p.id)
+ await expect(page.locator('.workspace-nav-trigger small')).toHaveText(p.name)
+ const before=await (await page.request.get(url)).json()
+ await showNavigation(page)
+ await expect(page.getByRole('region',{name:'Настройки',exact:true})).toBeVisible()
+ await page.getByText('Папки поиска медиа',{exact:true}).click()
+ await expect(page.getByLabel('Путь к папке')).toBeEnabled()
+ await page.getByLabel('Путь к папке').fill('relative-invalid')
+ await page.getByRole('button',{name:'Добавить папку',exact:true}).click()
+ await expect(page.locator('.settings-panel [role=alert]')).toBeVisible()
+ await page.getByRole('button',{name:'Свернуть навигацию'}).click()
+ await showTools(page)
+ const help=page.getByRole('button',{name:'Подсказка: Семантический масштаб',exact:true})
+ const toggle=page.getByLabel('Семантический масштаб',{exact:true})
+ const initial=await toggle.isChecked()
+ await help.hover();await expect(page.getByRole('tooltip')).toContainText('Не меняет данные')
+ await help.click();await expect(page.getByRole('tooltip')).toBeVisible()
+ await page.keyboard.press('Escape');await expect(page.getByRole('tooltip')).toHaveCount(0)
+ await help.focus();await page.keyboard.press('Enter');await expect(page.getByRole('tooltip')).toBeVisible()
+ await page.keyboard.press('Escape');await expect(page.getByRole('tooltip')).toHaveCount(0)
+ expect(await toggle.isChecked()).toBe(initial)
+ expect(await (await page.request.get(url)).json()).toEqual(before)
+})

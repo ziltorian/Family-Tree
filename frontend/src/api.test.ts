@@ -1,0 +1,62 @@
+import {afterEach,describe,expect,it,vi} from 'vitest'
+import type {Command} from './types'
+const command:Command={op:'delete_person',id:'person',command_id:'command',expected_revision:1}
+const json=(value:unknown,status=200)=>Response.json(value,{status})
+afterEach(()=>{vi.unstubAllGlobals();vi.resetModules()})
+describe('local session recovery',()=>{
+ it('renews a rejected session once without changing the command',async()=>{
+  const fetchMock=vi.fn<typeof fetch>()
+   .mockResolvedValueOnce(json({token:'old'}))
+   .mockResolvedValueOnce(json({code:'session',message:'Local session required'},403))
+   .mockResolvedValueOnce(json({token:'new'}))
+   .mockResolvedValueOnce(json({revision:2,command_id:command.command_id}))
+  vi.stubGlobal('fetch',fetchMock)
+  const {api}=await import('./api')
+  expect(await api.command('archive',command)).toEqual({revision:2,command_id:command.command_id})
+  expect(fetchMock).toHaveBeenCalledTimes(4)
+  const first=fetchMock.mock.calls[1][1]!,second=fetchMock.mock.calls[3][1]!
+  expect(first.body).toBe(JSON.stringify(command))
+  expect(second.body).toBe(first.body)
+  expect(new Headers(first.headers).get('x-familytree-session')).toBe('old')
+  expect(new Headers(second.headers).get('x-familytree-session')).toBe('new')
+ })
+ it('does not retry origin rejection or an endlessly invalid session',async()=>{
+  const fetchMock=vi.fn<typeof fetch>()
+   .mockResolvedValueOnce(json({token:'one'}))
+   .mockResolvedValueOnce(json({code:'origin'},403))
+   .mockResolvedValueOnce(json({token:'two'}))
+   .mockResolvedValueOnce(json({code:'session'},403))
+   .mockResolvedValueOnce(json({token:'three'}))
+   .mockResolvedValueOnce(json({code:'session'},403))
+  vi.stubGlobal('fetch',fetchMock)
+  const {api}=await import('./api')
+  await expect(api.command('archive',command)).rejects.toMatchObject({status:403,code:'origin'})
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+  await expect(api.command('archive',command)).rejects.toMatchObject({status:403,code:'session'})
+  expect(fetchMock).toHaveBeenCalledTimes(6)
+ })
+})
+
+describe('binary upload recovery',()=>{
+ it('retries only a definite session rejection with the same file',async()=>{
+  const file=new File(['synthetic'],'test.ged')
+  const fetchMock=vi.fn<typeof fetch>()
+   .mockResolvedValueOnce(json({token:'old'}))
+   .mockResolvedValueOnce(json({code:'session'},403))
+   .mockResolvedValueOnce(json({token:'new'}))
+   .mockResolvedValueOnce(json({sha256:'hash'}))
+  vi.stubGlobal('fetch',fetchMock)
+  const {api}=await import('./api')
+  expect(await api.previewGedcom(file)).toEqual({sha256:'hash'})
+  expect(fetchMock.mock.calls[1][1]?.body).toBe(file)
+  expect(fetchMock.mock.calls[3][1]?.body).toBe(file)
+  expect(new Headers(fetchMock.mock.calls[3][1]?.headers).get('x-familytree-session')).toBe('new')
+ })
+ it('does not treat an unreadable successful response as success or repeat an ambiguous import',async()=>{
+  const fetchMock=vi.fn<typeof fetch>().mockResolvedValueOnce(json({token:'one'})).mockResolvedValueOnce(new Response('broken JSON',{status:201}))
+  vi.stubGlobal('fetch',fetchMock)
+  const {api}=await import('./api')
+  await expect(api.importPortable(new File(['synthetic'],'test.zip'))).rejects.toThrow('Ответ сервера не прочитан')
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+ })
+})

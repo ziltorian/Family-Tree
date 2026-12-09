@@ -1,0 +1,83 @@
+name: FamilyTree verification
+on:
+  push:
+    branches: [main, stable]
+  workflow_dispatch:
+    inputs:
+      benchmark:
+        description: Run synthetic 500-node API benchmark
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate publication allowlist
+        if: github.ref == 'refs/heads/main' && hashFiles('scripts/prepare_release.py') != ''
+        run: python scripts/prepare_release.py --check
+      - name: Test private release wizard
+        if: hashFiles('scripts/test_release_wizard.py') != ''
+        run: python -m unittest discover -s scripts -p test_release_wizard.py
+      - run: python -m pip install uv
+      - run: uv sync --locked --project backend --group mcp
+      - run: uv run --no-sync --project backend --group mcp pytest backend/tests --junitxml=backend-test-results.xml --cov=familytree --cov-report=term-missing --cov-report=xml:backend-coverage.xml
+      - name: Install frontend
+        shell: bash
+        working-directory: frontend
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - name: Inventory installed dependency licenses
+        run: uv run --no-sync --project backend --group mcp python scripts/audit_licenses.py --output release-out/license-audit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-licenses-${{ matrix.os }}
+          path: release-out/license-audit
+      - run: npm run typecheck
+        working-directory: frontend
+      - run: npm run test:coverage
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        if: runner.os == 'Linux'
+        working-directory: frontend
+      - run: npx playwright install chromium
+        if: runner.os == 'Windows'
+        working-directory: frontend
+      - run: npm run e2e
+        working-directory: frontend
+      - name: Clean source release launch and offline restart
+        run: python scripts/release_smoke.py
+      - run: uv run --project backend python scripts/benchmark.py
+        if: inputs.benchmark
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-results-${{ matrix.os }}
+          path: |
+            backend-test-results.xml
+            backend-coverage.xml
+            frontend/coverage
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-diagnostics-${{ matrix.os }}
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          if-no-files-found: ignore

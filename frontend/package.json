@@ -1,0 +1,31 @@
+{
+  "name": "familytree-ui",
+  "private": true,
+  "version": "0.1.0-alpha.1",
+  "license": "AGPL-3.0-only",
+  "author": "Aleksandr Ziltorian",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run src",
+    "e2e": "playwright test",
+    "test:coverage": "vitest run src --coverage"
+  },
+  "dependencies": {
+    "@xyflow/react": "^12.8.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^4.1.12",
+    "@playwright/test": "^1.51.1",
+    "@vitest/coverage-v8": "^4.1.12"
+  }
+}
